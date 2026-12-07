@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pacer · km당 페이스 계산기</title>
+<style>
+  :root {
+    --bg: #f6f4ef;
+    --card: #ffffff;
+    --ink: #1d1d1b;
+    --muted: #6b6a66;
+    --line: #e4e1d9;
+    --accent: #e8542f;
+    --accent-soft: #fde9e3;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    padding: 24px 16px 48px;
+  }
+  main { width: 100%; max-width: 420px; }
+  header { margin-bottom: 20px; }
+  h1 { font-size: 28px; margin: 0; letter-spacing: -0.5px; }
+  h1 span { color: var(--accent); }
+  .sub { color: var(--muted); margin: 4px 0 0; font-size: 14px; }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 20px;
+    margin-bottom: 16px;
+  }
+  label.title { display: block; font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 8px; }
+
+  .presets { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+  .presets button {
+    border: 1px solid var(--line);
+    background: #fff;
+    border-radius: 999px;
+    padding: 6px 12px;
+    font-size: 13px;
+    cursor: pointer;
+    color: var(--ink);
+  }
+  .presets button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+  .field { display: flex; align-items: center; gap: 6px; }
+  input {
+    width: 100%;
+    font-size: 22px;
+    font-weight: 600;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: #fbfaf7;
+    color: var(--ink);
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+  input:focus { outline: 2px solid var(--accent); border-color: transparent; }
+  .unit { color: var(--muted); font-size: 14px; white-space: nowrap; }
+  .time { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr auto; gap: 6px; align-items: center; }
+  .gap { height: 18px; }
+
+  .result { background: var(--ink); color: #fff; border: none; text-align: center; }
+  .result .label { font-size: 13px; opacity: .7; }
+  .pace { font-size: 56px; font-weight: 800; letter-spacing: -1px; margin: 4px 0; font-variant-numeric: tabular-nums; }
+  .pace small { font-size: 18px; font-weight: 500; opacity: .7; }
+  .speed { font-size: 15px; opacity: .85; }
+  .err { color: #ffb4a3; font-size: 14px; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  td { padding: 9px 0; border-bottom: 1px solid var(--line); }
+  tr:last-child td { border-bottom: none; }
+  td:last-child { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+  footer { text-align: center; color: var(--muted); font-size: 12px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Pacer<span>.</span></h1>
+    <p class="sub">거리와 시간을 넣으면 km당 페이스를 계산해요</p>
+  </header>
+
+  <section class="card">
+    <label class="title" for="distance">거리</label>
+    <div class="presets" id="presets">
+      <button type="button" data-km="5">5K</button>
+      <button type="button" data-km="10">10K</button>
+      <button type="button" data-km="21.0975">하프</button>
+      <button type="button" data-km="42.195">풀</button>
+    </div>
+    <div class="field">
+      <input id="distance" type="number" inputmode="decimal" min="0" step="0.01" value="10">
+      <span class="unit">km</span>
+    </div>
+
+    <div class="gap"></div>
+
+    <label class="title">시간</label>
+    <div class="time">
+      <input id="h" type="number" inputmode="numeric" min="0" value="0" aria-label="시간"><span class="unit">시간</span>
+      <input id="m" type="number" inputmode="numeric" min="0" max="59" value="55" aria-label="분"><span class="unit">분</span>
+      <input id="s" type="number" inputmode="numeric" min="0" max="59" value="0" aria-label="초"><span class="unit">초</span>
+    </div>
+  </section>
+
+  <section class="card result" aria-live="polite">
+    <div class="label">평균 페이스</div>
+    <div class="pace" id="pace">–</div>
+    <div class="speed" id="speed"></div>
+  </section>
+
+  <section class="card">
+    <label class="title">이 페이스로 달리면</label>
+    <table id="predict"></table>
+  </section>
+
+  <footer>Pacer · 즐겁게 달려요 🏃</footer>
+</main>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const RACES = [
+    ["5K", 5], ["10K", 10], ["하프 마라톤", 21.0975], ["풀 마라톤", 42.195],
+  ];
+
+  // 초 → "m:ss" 또는 "h:mm:ss"
+  function fmt(totalSec) {
+    totalSec = Math.round(totalSec);
+    const h = Math.floor(totalSec / 3600);
+    const m = Math.floor((totalSec % 3600) / 60);
+    const s = totalSec % 60;
+    const ss = String(s).padStart(2, "0");
+    return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+  }
+
+  function num(id) {
+    const v = parseFloat($(id).value);
+    return isFinite(v) && v > 0 ? v : 0;
+  }
+
+  function calc() {
+    const km = num("distance");
+    const sec = num("h") * 3600 + num("m") * 60 + num("s");
+
+    // 프리셋 버튼 강조
+    document.querySelectorAll("#presets button").forEach((b) => {
+      b.classList.toggle("on", Math.abs(parseFloat(b.dataset.km) - km) < 1e-6);
+    });
+
+    if (km <= 0 || sec <= 0) {
+      $("pace").innerHTML = "–";
+      $("speed").innerHTML = '<span class="err">거리와 시간을 입력해 주세요</span>';
+      $("predict").innerHTML = "";
+      return;
+    }
+
+    const paceSec = sec / km;
+    $("pace").innerHTML = `${fmt(paceSec)}<small> /km</small>`;
+    $("speed").textContent = `시속 ${(km / (sec / 3600)).toFixed(2)} km`;
+    $("predict").innerHTML = RACES.map(
+      ([name, d]) => `<tr><td>${name}</td><td>${fmt(paceSec * d)}</td></tr>`
+    ).join("");
+  }
+
+  document.querySelectorAll("input").forEach((el) => el.addEventListener("input", calc));
+  document.querySelectorAll("#presets button").forEach((b) =>
+    b.addEventListener("click", () => { $("distance").value = b.dataset.km; calc(); })
+  );
+  calc();
+</script>
+</body>
+</html>
